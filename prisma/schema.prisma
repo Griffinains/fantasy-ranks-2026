@@ -1,0 +1,140 @@
+// Fantasy Rankings Hub — Prisma schema
+// See PROJECT_PLAN.md §1 for the reasoning behind this data model.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Player {
+  id          Int      @id @default(autoincrement())
+  fullName    String   @map("full_name") // for DST, this is the team name
+  position    String // QB, RB, WR, TE, K, DST
+  nflTeam     String?  @map("nfl_team")
+  byeWeek     Int?     @map("bye_week")
+  externalIds Json     @default("{}") @map("external_ids") // {"underdog": "<uuid>", "yahoo": "..."}
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  sourceRankings SourceRanking[]
+  baseRankings   BaseRanking[]
+  userRankings   UserRanking[]
+
+  @@map("players")
+}
+
+model RankingSet {
+  id          Int      @id @default(autoincrement())
+  season      Int
+  format      String // ppr, half_ppr, standard
+  rankingType String   @map("ranking_type") // redraft, dynasty, rookie
+  label       String // "2026 PPR Redraft"
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  sourceRankings SourceRanking[]
+  baseRankings   BaseRanking[]
+  userRankings   UserRanking[]
+
+  @@unique([season, format, rankingType])
+  @@map("ranking_sets")
+}
+
+model Source {
+  id   Int    @id @default(autoincrement())
+  name String @unique // "FantasyPros Consensus", "Underdog ADP"
+  kind String // external, base, consensus
+
+  sourceRankings SourceRanking[]
+
+  @@map("sources")
+}
+
+model SourceRanking {
+  id           Int      @id @default(autoincrement())
+  sourceId     Int      @map("source_id")
+  rankingSetId Int      @map("ranking_set_id")
+  playerId     Int      @map("player_id")
+  rank         Int
+  raw          Json     @default("{}") // per-site breakdown / original row fields
+  importedAt   DateTime @default(now()) @map("imported_at")
+
+  source     Source     @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  rankingSet RankingSet @relation(fields: [rankingSetId], references: [id], onDelete: Cascade)
+  player     Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, rankingSetId, playerId])
+  @@map("source_rankings")
+}
+
+model BaseRanking {
+  id           Int      @id @default(autoincrement())
+  rankingSetId Int      @map("ranking_set_id")
+  playerId     Int      @map("player_id")
+  rank         Int
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  rankingSet RankingSet @relation(fields: [rankingSetId], references: [id], onDelete: Cascade)
+  player     Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([rankingSetId, playerId])
+  @@map("base_rankings")
+}
+
+model Group {
+  id         Int      @id @default(autoincrement())
+  name       String
+  inviteCode String?  @unique @map("invite_code") // unused in v1 (open sign-up), reserved for later
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  members      GroupMember[]
+  userRankings UserRanking[]
+
+  @@map("groups")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  displayName  String   @map("display_name")
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  groups       GroupMember[]
+  userRankings UserRanking[]
+
+  @@map("users")
+}
+
+model GroupMember {
+  groupId Int    @map("group_id")
+  userId  Int    @map("user_id")
+  role    String @default("member") // admin, member
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@map("group_members")
+}
+
+model UserRanking {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  groupId      Int      @map("group_id")
+  rankingSetId Int      @map("ranking_set_id")
+  playerId     Int      @map("player_id")
+  rank         Int
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group      Group      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  rankingSet RankingSet @relation(fields: [rankingSetId], references: [id], onDelete: Cascade)
+  player     Player     @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId, rankingSetId, playerId])
+  @@map("user_rankings")
+}
